@@ -57,6 +57,8 @@ public class FormulaTests
 
     [Theory]
     [InlineData("=\"3\"+1", "4")]
+    [InlineData("=\"50%\"+0", "0.5")]
+    [InlineData("=\" 2.5% \"*100", "2.5")]
     [InlineData("=TRUE+1", "2")]
     [InlineData("=A1", "0")]
     [InlineData("=A1&\"x\"", "x")]
@@ -64,6 +66,14 @@ public class FormulaTests
     public void Turns_values_into_the_type_an_operator_needs(string formula, string expected)
     {
         Assert.Equal(expected, Eval.Display(formula));
+    }
+
+    [Fact]
+    public void Reads_a_percent_in_text_as_typed_input_reads_it()
+    {
+        // '50% is text in the cell. In arithmetic it is 0.5, as the typed number 50% is.
+        Assert.Equal("1", Eval.Display("=A1*2", ("A1", "'50%")));
+        Assert.Equal("#VALUE!", Eval.Display("=A1*2", ("A1", "'%")));
     }
 
     [Fact]

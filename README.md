@@ -79,7 +79,7 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
-514 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
+517 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
 
 - The oracle test applies 12,000 random edits (300 seeded random sheets of 25 cells, 40 edits each) and checks the engine after every edit against a slow reference sheet in `tests/CellCascade.Tests/ReferenceSheet.cs`. The reference keeps no graph: it works out every value again from scratch, with its own walk for references and its own cycle check. The test compares every value, the exact set of cells re-calculated, their order, the cells in a cycle, the cells that changed. The random formulas cover arithmetic, comparison, `&`, ranges, lookups, IF branches, IFERROR, cycles (more than 500 of the edits make 1).
 - Another test applies 100 random batches in 2 orders and requires the same values.
@@ -106,7 +106,7 @@ Operators, from loosest to tightest: comparison (`= <> < <= > >=`), then `&`, th
 Types follow Excel's rules:
 
 - A blank cell is 0 in arithmetic and empty text in `&`. A formula that only points at a blank cell shows 0.
-- Text that holds a number works in arithmetic (`="3"+1` is 4). Other text gives `#VALUE!`.
+- Text that holds a number works in arithmetic (`="3"+1` is 4). It is read as typed input is, so a % at the end divides by 100 (`="50%"+0` is 0.5). Other text gives `#VALUE!`.
 - Comparison puts every number before every text and every text before TRUE and FALSE. Text compares without regard to case.
 - SUM, AVERAGE, MIN, MAX, COUNT skip text and booleans inside ranges and references, but turn a value typed into the call into a number (`=SUM("3",TRUE)` is 4).
 - IF and IFERROR evaluate only the argument that they return.

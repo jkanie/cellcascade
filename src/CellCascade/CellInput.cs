@@ -51,15 +51,29 @@ public sealed record CellInput(string Text, Expr? Formula, CellValue Literal)
             return new CellInput(text, null, CellValue.False);
         }
 
+        return TryReadNumber(trimmed, out var number)
+            ? new CellInput(text, null, CellValue.Of(number))
+            : new CellInput(text, null, CellValue.Of(text));
+    }
+
+    /// <summary>
+    /// Reads a number the way typed input is read: white space around it is dropped, and a % at the end
+    /// divides it by 100. Formulas read text in arithmetic the same way, so "50%" is 0.5 in both.
+    /// </summary>
+    public static bool TryReadNumber(string text, out double number)
+    {
+        var trimmed = text.Trim();
         var percent = trimmed.EndsWith('%');
         var digits = percent ? trimmed[..^1] : trimmed;
         if (digits.Length > 0
-            && double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            && double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
             && double.IsFinite(number))
         {
-            return new CellInput(text, null, CellValue.Of(percent ? number / 100 : number));
+            number = percent ? number / 100 : number;
+            return true;
         }
 
-        return new CellInput(text, null, CellValue.Of(text));
+        number = 0;
+        return false;
     }
 }

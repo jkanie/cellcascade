@@ -1,4 +1,3 @@
-using System.Globalization;
 
 namespace CellCascade;
 
@@ -50,7 +49,7 @@ public static class Evaluator
             case BoolValue b:
                 number = b.Value ? 1 : 0;
                 return true;
-            case TextValue t when double.TryParse(t.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed):
+            case TextValue t when CellInput.TryReadNumber(t.Text, out var parsed):
                 number = parsed;
                 return true;
             case ErrorValue:
