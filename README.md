@@ -4,6 +4,10 @@
 
 A spreadsheet formula engine for .NET, with an HTTP API and a small grid screen. You set cells to values or Excel-style formulas. Each change re-calculates only the cells that depend on it, in an order where every cell comes after the cells it reads.
 
+![The grid screen just after an edit: the cells that changed flash, from the edited cell down to the budget check](docs/images/grid-cascade.png)
+
+The grid screen on the sample sheet `demo`, just after B4 (mugs) went from 4 to 2. The 6 cells that changed flash, from B4 through the subtotal, discount, total down to the budget check in D10, which went from "over by" to "within budget".
+
 ## What it does
 
 - Reads formulas with Excel's operator order: `=-2^2` is 4 and `=2^3^2` is 64, as in Excel.
