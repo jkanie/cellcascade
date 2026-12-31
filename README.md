@@ -1,5 +1,7 @@
 # cellcascade
 
+[![CI](https://github.com/jkanie/cellcascade/actions/workflows/ci.yml/badge.svg)](https://github.com/jkanie/cellcascade/actions/workflows/ci.yml)
+
 A spreadsheet formula engine for .NET, with an HTTP API and a small grid screen. You set cells to values or Excel-style formulas. Each change re-calculates only the cells that depend on it, in an order where every cell comes after the cells it reads.
 
 ## What it does
@@ -88,6 +90,8 @@ CELLCASCADE_TEST_POSTGRESQL="Host=localhost;Username=postgres;Password=postgres"
 ```
 
 On every push and pull request, GitHub Actions runs `dotnet format --verify-no-changes`, `dotnet build`, `dotnet test` on Linux, Windows, macOS with .NET 10 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+
+Besides pushes and pull requests, GitHub Actions runs the CI work-flow every Monday at 09:13 UTC. A break that comes from a new release of a tool, a package, the runner image then shows within a week, with no push needed.
 
 ## Formulas
 
