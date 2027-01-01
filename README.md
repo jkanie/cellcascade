@@ -79,11 +79,11 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
-542 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
+544 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
 
 - The oracle test applies 12,000 random edits (300 seeded random sheets of 25 cells, 40 edits each) and checks the engine after every edit against a slow reference sheet in `tests/CellCascade.Tests/ReferenceSheet.cs`. The reference keeps no graph: it works out every value again from scratch, with its own walk for references and its own cycle check. The test compares every value, the exact set of cells re-calculated, their order, the cells in a cycle, the cells that changed. The random formulas cover arithmetic, comparison, `&`, ranges, lookups, IF branches, IFERROR, cycles (more than 500 of the edits make 1).
 - Another test applies 100 random batches in 2 orders and requires the same values.
-- Unit tests pin the operator order, the type rules, every function (with Excel's results for cases such as `ROUND(1.005,2)`, which is 1.01), the input rules, the parse faults, a chain of 100,000 cells, a cycle of 100,000 cells, the nesting limit, operator chains as long as the input allows on a 256 KB stack, the 32,767-character text cap.
+- Unit tests pin the operator order, the type rules, every function (with Excel's results for cases such as `ROUND(1.005,2)`, which is 1.01), the input rules, the parse faults, a chain of 100,000 cells, a cycle of 100,000 cells, the nesting limit, operator chains as long as the input allows on a 256 KB stack, the 32,767-character text cap, the 2,000,000-reference sheet cap.
 - API tests start the app in memory, each app on a SQLite file of its own in the temp folder, and cover the sample sheet, the cascade answer, batches, cycles, a cell's precedents and dependents, refusals (400 and 404).
 - Database tests (`tests/CellCascade.Tests/PersistenceTests.cs`) run on an in-memory SQLite connection and on temp files. They check that a 2nd store on the same database loads every sheet with the same inputs and values, that only inputs are saved, that values are re-calculated from the inputs on load (an input changed in the database shows up in the values), that a cleared cell loses its row, that a refused formula saves nothing, that a failed save puts the old inputs back in the sheet, that sheet names ignore case, that the settings pick the right database, that 2 starts of the app on 1 file give the same answers, that a deleted sheet stays deleted.
 
@@ -127,7 +127,7 @@ Where this engine differs from Excel:
 
 ## How re-calculation works
 
-1. The edited cells are set, and their references are added to the graph. Each formula keeps the set of cells it reads, and each cell keeps the set of formulas that read it. A range adds each of its cells. That is why 1 range is capped at 100,000 cells.
+1. The edited cells are set, and their references are added to the graph. Each formula keeps the set of cells it reads, and each cell keeps the set of formulas that read it. A range adds each of its cells. That is why 1 range is capped at 100,000 cells, and 1 sheet at 2,000,000 references in all, about 140 MB of graph. An edit past that is refused with a fault, before any cell changes. Without the sheet cap, 100 formulas that each read 100,000 cells took 689 MB, and 1 request of 1,000 of them asked for some 7 GB.
 2. A breadth-first walk from the edited cells collects every cell that the change reaches.
 3. Tarjan's algorithm splits those cells into strongly connected components. A component of more than 1 cell, or a cell that reads itself, is a cycle. The algorithm runs with an explicit stack, so a chain or a cycle of 100,000 cells cannot overflow the call stack.
 4. The components run in dependency order. Each cell in a cycle gets `#CYCLE!`. Every other formula is evaluated 1 time.

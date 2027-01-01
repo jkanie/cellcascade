@@ -16,6 +16,19 @@ public sealed class Sheet : IValueSource
     private readonly Dictionary<CellAddress, Entry> cells = [];
     private readonly Dictionary<CellAddress, HashSet<CellAddress>> dependents = [];
 
+    /// <summary>The cells that all formulas read, added up: the size of the dependency graph.</summary>
+    private long references;
+
+    /// <summary>
+    /// The most cell references that the formulas of 1 sheet may hold in all, about 140 MB of graph. Each cell of a range
+    /// counts, because each becomes a dependency: 20 formulas that each read 100,000 cells reach the limit. Without it, 1
+    /// request of 1,000 such formulas asked for some 7 GB.
+    /// </summary>
+    public const long MaxReferences = 2_000_000;
+
+    /// <summary>The cell references that the formulas of this sheet hold in all.</summary>
+    public long ReferenceCount => references;
+
     /// <summary>How many formulas this sheet has evaluated since it was made. Tests use it to prove what ran.</summary>
     public long Evaluations { get; private set; }
 
@@ -58,6 +71,20 @@ public sealed class Sheet : IValueSource
             }
         }
 
+        // Count before any cell changes, without building the sets: a refused edit leaves the sheet as it was, and the
+        // count of a range is its size, so 1,000 ranges of 100,000 cells cost no memory to refuse.
+        var total = references;
+        foreach (var (address, input) in parsed)
+        {
+            total -= cells.TryGetValue(address, out var old) ? old.Precedents.Count : 0;
+            total += input.Formula is null ? 0 : CountReferences(input.Formula);
+        }
+
+        if (total > MaxReferences)
+        {
+            throw new FormulaException($"The formulas would read {total:N0} cells in all, ranges opened up, and the limit for 1 sheet is {MaxReferences:N0}.");
+        }
+
         var before = new Dictionary<CellAddress, CellValue>();
         foreach (var (address, input) in parsed)
         {
@@ -70,6 +97,7 @@ public sealed class Sheet : IValueSource
             }
 
             var precedents = input.Formula is null ? new HashSet<CellAddress>() : References(input.Formula);
+            references += precedents.Count;
             cells[address] = new Entry(input, input.Literal, precedents);
             foreach (var precedent in precedents)
             {
@@ -84,6 +112,49 @@ public sealed class Sheet : IValueSource
         }
 
         return Recalculate(parsed.Keys, before);
+    }
+
+    /// <summary>
+    /// The cells a formula reads, each range counted as its size, without building the set. A cell read 2 times counts
+    /// 2 times, so this is never less than the size of References.
+    /// </summary>
+    public static long CountReferences(Expr formula)
+    {
+        ArgumentNullException.ThrowIfNull(formula);
+        long count = 0;
+        var pending = new Stack<Expr>();
+        pending.Push(formula);
+        while (pending.Count > 0)
+        {
+            switch (pending.Pop())
+            {
+                case CellExpr:
+                    count++;
+                    break;
+                case RangeExpr r:
+                    count += r.Count;
+                    break;
+                case UnaryExpr u:
+                    pending.Push(u.Operand);
+                    break;
+                case PercentExpr p:
+                    pending.Push(p.Operand);
+                    break;
+                case BinaryExpr b:
+                    pending.Push(b.Left);
+                    pending.Push(b.Right);
+                    break;
+                case CallExpr call:
+                    foreach (var arg in call.Arguments)
+                    {
+                        pending.Push(arg);
+                    }
+
+                    break;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>Every cell a formula reads, with each range opened up into its cells.</summary>
@@ -133,6 +204,7 @@ public sealed class Sheet : IValueSource
             return;
         }
 
+        references -= old.Precedents.Count;
         foreach (var precedent in old.Precedents)
         {
             if (dependents.TryGetValue(precedent, out var set))

@@ -157,4 +157,39 @@ public class SheetTests
         var result = sheet.Set(edits);
         Assert.Equal(100_000, result.InCycle.Count);
     }
+
+    [Fact]
+    public void Refuses_an_edit_past_2000000_references_and_leaves_the_sheet_as_it_was()
+    {
+        var sheet = new Sheet();
+        sheet.Set(Enumerable.Range(1, 20).Select(row => new KeyValuePair<CellAddress, string?>(CellAddress.Parse($"B{row}"), "=SUM(A1:A100000)")));
+        Assert.Equal(Sheet.MaxReferences, sheet.ReferenceCount);
+
+        var error = Assert.Throws<FormulaException>(() => sheet.Set(CellAddress.Parse("B21"), "=A1"));
+        Assert.Contains("2,000,001 cells in all", error.Message, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, sheet.GetInput(CellAddress.Parse("B21")));
+        Assert.Equal(Sheet.MaxReferences, sheet.ReferenceCount);
+
+        // A smaller formula in B1 frees room. Replacing a cell counts its old references out first.
+        sheet.Set(CellAddress.Parse("B1"), "=A1");
+        sheet.Set(CellAddress.Parse("B21"), "=SUM(A1:A99999)");
+        Assert.Equal(Sheet.MaxReferences, sheet.ReferenceCount);
+        sheet.Set(CellAddress.Parse("A5"), "3");
+        Assert.Equal("3", sheet.ValueAt(CellAddress.Parse("B21")).Display);
+
+        // Clearing cells gives the room back.
+        sheet.Set(Enumerable.Range(1, 21).Select(row => new KeyValuePair<CellAddress, string?>(CellAddress.Parse($"B{row}"), null)));
+        Assert.Equal(0, sheet.ReferenceCount);
+    }
+
+    [Fact]
+    public void Refuses_1000_large_ranges_without_building_them()
+    {
+        var sheet = new Sheet();
+        var edits = Enumerable.Range(1, 1_000).Select(row => new KeyValuePair<CellAddress, string?>(CellAddress.Parse($"B{row}"), "=SUM(A1:A100000)"));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<FormulaException>(() => sheet.Set(edits));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 50_000_000, "the refusal should not open up the ranges");
+        Assert.Equal(0, sheet.ReferenceCount);
+    }
 }
