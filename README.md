@@ -28,7 +28,7 @@ The grid screen on the sample sheet `demo`, just after B4 (mugs) went from 4 to 
 - C# on .NET 10 (SDK 10.0.114, ASP.NET Core 10.0.14 runtime). The engine uses only the .NET base library.
 - ASP.NET Core minimal APIs for the HTTP API.
 - Entity Framework Core 10.0.14 to save the sheets: Microsoft.EntityFrameworkCore.Sqlite 10.0.14 for SQLite, Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3 for PostgreSQL.
-- A grid screen in plain HTML, CSS, JavaScript (no build step), served by the API.
+- A grid screen in plain HTML, CSS, JavaScript (no build step), served by the API. Every response carries a `Content-Security-Policy` header: scripts, styles, requests load only from the API's own address, inline scripts and styles are refused, and no site can frame the screen. `X-Content-Type-Options: nosniff` goes with it.
 - Tests: xUnit v3 4.0.3 on Microsoft.Testing.Platform, plus Microsoft.AspNetCore.Mvc.Testing 10.0.14 for the API tests.
 - Benchmarks: BenchmarkDotNet 0.15.8 (see [Speed](#speed)).
 
@@ -79,12 +79,12 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
-544 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
+548 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
 
 - The oracle test applies 12,000 random edits (300 seeded random sheets of 25 cells, 40 edits each) and checks the engine after every edit against a slow reference sheet in `tests/CellCascade.Tests/ReferenceSheet.cs`. The reference keeps no graph: it works out every value again from scratch, with its own walk for references and its own cycle check. The test compares every value, the exact set of cells re-calculated, their order, the cells in a cycle, the cells that changed. The random formulas cover arithmetic, comparison, `&`, ranges, lookups, IF branches, IFERROR, cycles (more than 500 of the edits make 1).
 - Another test applies 100 random batches in 2 orders and requires the same values.
 - Unit tests pin the operator order, the type rules, every function (with Excel's results for cases such as `ROUND(1.005,2)`, which is 1.01), the input rules, the parse faults, a chain of 100,000 cells, a cycle of 100,000 cells, the nesting limit, operator chains as long as the input allows on a 256 KB stack, the 32,767-character text cap, the 2,000,000-reference sheet cap.
-- API tests start the app in memory, each app on a SQLite file of its own in the temp folder, and cover the sample sheet, the cascade answer, batches, cycles, a cell's precedents and dependents, refusals (400 and 404).
+- API tests start the app in memory, each app on a SQLite file of its own in the temp folder, and cover the sample sheet, the cascade answer, batches, cycles, a cell's precedents and dependents, refusals (400 and 404), the security headers on pages, files, API answers.
 - Database tests (`tests/CellCascade.Tests/PersistenceTests.cs`) run on an in-memory SQLite connection and on temp files. They check that a 2nd store on the same database loads every sheet with the same inputs and values, that only inputs are saved, that values are re-calculated from the inputs on load (an input changed in the database shows up in the values), that a cleared cell loses its row, that a refused formula saves nothing, that a failed save puts the old inputs back in the sheet, that sheet names ignore case, that the settings pick the right database, that 2 starts of the app on 1 file give the same answers, that a deleted sheet stays deleted.
 
 The PostgreSQL test runs the same checks as the 1st database test on a PostgreSQL server. It needs a connection string in `CELLCASCADE_TEST_POSTGRESQL`, makes a database with a random name, then drops it. CI does not set the variable, so CI skips the test. It passed against PostgreSQL 17.11:

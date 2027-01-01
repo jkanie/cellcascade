@@ -14,6 +14,16 @@ var app = builder.Build();
 // Opens the database and loads every sheet before the first request, such that a bad setting stops the start.
 app.Services.GetRequiredService<SheetStore>();
 
+// The grid screen loads its script and its styles from this server only, so this policy refuses any other script,
+// such as 1 that got into the page, and no site can frame the screen. nosniff keeps a browser from reading a file as
+// another type than the server sent.
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.ContentSecurityPolicy = SecurityHeaders.ContentSecurityPolicy;
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    await next(context);
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 

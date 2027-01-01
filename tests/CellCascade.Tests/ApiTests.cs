@@ -94,6 +94,18 @@ public sealed class ApiTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/sheets/gone", Token)).StatusCode);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/app.js")]
+    [InlineData("/api/functions")]
+    [InlineData("/api/sheets/no-such-sheet")]
+    public async Task Every_response_carries_the_security_headers(string path)
+    {
+        using var answer = await client.GetAsync(path, Token);
+        Assert.Equal(SecurityHeaders.ContentSecurityPolicy, Assert.Single(answer.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal("nosniff", Assert.Single(answer.Headers.GetValues("X-Content-Type-Options")));
+    }
+
     [Fact]
     public async Task Serves_the_grid_screen()
     {
