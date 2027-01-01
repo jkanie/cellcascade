@@ -164,15 +164,58 @@ public static class Evaluator
 
     private static CellValue Percent(PercentExpr p, IValueSource source)
     {
-        var value = Evaluate(p.Operand, source);
-        return TryNumber(value, out var number, out var error) ? CellValue.Of(number / 100) : error!;
+        // 1%%%% is a chain of PercentExpr nodes up to 8,000 long, so a loop walks it, not recursion.
+        var count = 1;
+        var operand = p.Operand;
+        while (operand is PercentExpr inner)
+        {
+            count++;
+            operand = inner.Operand;
+        }
+
+        var value = Evaluate(operand, source);
+        for (var i = 0; i < count; i++)
+        {
+            if (!TryNumber(value, out var number, out var error))
+            {
+                return error!;
+            }
+
+            value = CellValue.Of(number / 100);
+        }
+
+        return value;
     }
 
     private static CellValue Binary(BinaryExpr b, IValueSource source)
     {
-        var left = Evaluate(b.Left, source);
-        var right = Evaluate(b.Right, source);
+        if (b.Left is not BinaryExpr)
+        {
+            return Apply(b.Operator, Evaluate(b.Left, source), Evaluate(b.Right, source));
+        }
 
+        // Every binary operator groups from the left, so 1+1+1+... is a chain of BinaryExpr nodes down the left side, up
+        // to 4,000 long. A loop walks that chain, not recursion, such that the stack stays flat.
+        var chain = new Stack<BinaryExpr>();
+        Expr node = b;
+        while (node is BinaryExpr inner)
+        {
+            chain.Push(inner);
+            node = inner.Left;
+        }
+
+        var value = Evaluate(node, source);
+        while (chain.Count > 0)
+        {
+            var next = chain.Pop();
+            value = Apply(next.Operator, value, Evaluate(next.Right, source));
+        }
+
+        return value;
+    }
+
+    private static CellValue Apply(string op, CellValue left, CellValue right)
+    {
         // The left-most error wins, as in Excel.
         if (left is ErrorValue)
         {
@@ -184,7 +227,7 @@ public static class Evaluator
             return right;
         }
 
-        switch (b.Operator)
+        switch (op)
         {
             case "&":
                 TryText(left, out var l, out _);
@@ -214,7 +257,7 @@ public static class Evaluator
             return errorRight!;
         }
 
-        return b.Operator switch
+        return op switch
         {
             "+" => CellValue.Of(x + y),
             "-" => CellValue.Of(x - y),

@@ -14,6 +14,13 @@ public static class Parser
     /// <summary>The longest input that a cell takes, as in Excel.</summary>
     public const int MaxInputLength = 8_192;
 
+    /// <summary>
+    /// The most levels that brackets, function calls, leading signs may nest, counted together. Excel allows 64 nested
+    /// levels of functions. Each level takes stack space in the parser and the evaluator, and a deep enough formula would
+    /// end the process with a stack overflow.
+    /// </summary>
+    public const int MaxNesting = 64;
+
     public static Expr Parse(string formula)
     {
         ArgumentNullException.ThrowIfNull(formula);
@@ -30,6 +37,7 @@ public static class Parser
     private sealed class State(List<Token> tokens)
     {
         private int index;
+        private int depth;
 
         public Token Peek => tokens[index];
 
@@ -46,6 +54,14 @@ public static class Parser
         }
 
         private Token Next() => tokens[index++];
+
+        private void Enter(Token token)
+        {
+            if (++depth > MaxNesting)
+            {
+                throw new FormulaException($"'{token.Text}' at position {token.Position + 1} nests deeper than {MaxNesting} levels (brackets, function calls, signs).");
+            }
+        }
 
         private Expr Concat()
         {
@@ -111,8 +127,11 @@ public static class Parser
         {
             if (Peek.Kind == TokenKind.Operator && Peek.Text is "-" or "+")
             {
-                var op = Next().Text[0];
-                return new UnaryExpr(op, Unary());
+                var sign = Next();
+                Enter(sign);
+                var operand = Unary();
+                depth--;
+                return new UnaryExpr(sign.Text[0], operand);
             }
 
             return Primary();
@@ -151,6 +170,7 @@ public static class Parser
                     }
 
                     Next();
+                    Enter(token);
                     var args = new List<Expr>();
                     if (Peek.Kind != TokenKind.RightParen)
                     {
@@ -163,11 +183,14 @@ public static class Parser
                     }
 
                     Expect(TokenKind.RightParen, ")");
+                    depth--;
                     Functions.CheckArity(token.Text, args.Count, token.Position);
                     return new CallExpr(token.Text, args);
                 case TokenKind.LeftParen:
+                    Enter(token);
                     var inner = Comparison();
                     Expect(TokenKind.RightParen, ")");
+                    depth--;
                     return inner;
                 case TokenKind.End:
                     throw new FormulaException("The formula ends too early.");

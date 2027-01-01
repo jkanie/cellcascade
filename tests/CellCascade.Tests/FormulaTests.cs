@@ -113,6 +113,79 @@ public class FormulaTests
         Assert.Throws<FormulaException>(() => Eval.Display("=SUM(A1:A100001)"));
     }
 
+    [Theory]
+    [InlineData("(", ")")]
+    [InlineData("ABS(", ")")]
+    [InlineData("-", "")]
+    public void Takes_64_levels_of_brackets_calls_signs_but_not_65(string open, string close)
+    {
+        string Nested(int levels) => "=" + string.Concat(Enumerable.Repeat(open, levels)) + "1" + string.Concat(Enumerable.Repeat(close, levels));
+
+        Assert.Equal("1", Eval.Display(Nested(Parser.MaxNesting)));
+        var error = Assert.Throws<FormulaException>(() => Eval.Display(Nested(Parser.MaxNesting + 1)));
+        Assert.Contains("nests deeper than 64 levels", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Refuses_brackets_nested_to_the_input_limit_without_a_stack_overflow()
+    {
+        // 4,095 brackets fill the 8,192 characters. Before the nesting limit, this formula ended the process.
+        var formula = "=" + new string('(', 4_095) + "1" + new string(')', 4_095);
+        Assert.Equal(Parser.MaxInputLength, formula.Length);
+        var error = OnSmallStack(() => Assert.Throws<FormulaException>(() => Eval.Display(formula)));
+        Assert.Contains("position 65", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("+1", 4_095, "4096")]
+    [InlineData("&1", 4_095, "1111")]
+    [InlineData("^1", 4_095, "1")]
+    [InlineData("=1", 4_095, "FALSE")]
+    [InlineData("%", 8_190, "0")]
+    public void Works_out_an_operator_chain_as_long_as_the_input_allows(string link, int count, string start)
+    {
+        // A chain such as 1+1+1+... nests 1 node per operator. The evaluator walks it with a loop, so even a 256 KB
+        // stack is enough.
+        var formula = "=1" + string.Concat(Enumerable.Repeat(link, count));
+        Assert.True(formula.Length <= Parser.MaxInputLength);
+        var display = OnSmallStack(() => Eval.Display(formula));
+        Assert.StartsWith(start, display, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Keeps_the_left_most_error_in_a_long_chain()
+    {
+        var formula = "=1" + string.Concat(Enumerable.Repeat("+1", 2_000)) + "+1/0" + string.Concat(Enumerable.Repeat("+\"x\"", 500));
+        Assert.Equal("#DIV/0!", OnSmallStack(() => Eval.Display(formula)));
+    }
+
+    private static T OnSmallStack<T>(Func<T> work)
+    {
+        T result = default!;
+        Exception? failure = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    result = work();
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+            },
+            256 * 1024);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        return result;
+    }
+
     [Fact]
     public void Names_the_position_of_a_fault()
     {

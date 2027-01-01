@@ -79,11 +79,11 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
-517 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
+527 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
 
 - The oracle test applies 12,000 random edits (300 seeded random sheets of 25 cells, 40 edits each) and checks the engine after every edit against a slow reference sheet in `tests/CellCascade.Tests/ReferenceSheet.cs`. The reference keeps no graph: it works out every value again from scratch, with its own walk for references and its own cycle check. The test compares every value, the exact set of cells re-calculated, their order, the cells in a cycle, the cells that changed. The random formulas cover arithmetic, comparison, `&`, ranges, lookups, IF branches, IFERROR, cycles (more than 500 of the edits make 1).
 - Another test applies 100 random batches in 2 orders and requires the same values.
-- Unit tests pin the operator order, the type rules, every function (with Excel's results for cases such as `ROUND(1.005,2)`, which is 1.01), the input rules, the parse faults, a chain of 100,000 cells, a cycle of 100,000 cells.
+- Unit tests pin the operator order, the type rules, every function (with Excel's results for cases such as `ROUND(1.005,2)`, which is 1.01), the input rules, the parse faults, a chain of 100,000 cells, a cycle of 100,000 cells, the nesting limit, operator chains as long as the input allows on a 256 KB stack.
 - API tests start the app in memory, each app on a SQLite file of its own in the temp folder, and cover the sample sheet, the cascade answer, batches, cycles, a cell's precedents and dependents, refusals (400 and 404).
 - Database tests (`tests/CellCascade.Tests/PersistenceTests.cs`) run on an in-memory SQLite connection and on temp files. They check that a 2nd store on the same database loads every sheet with the same inputs and values, that only inputs are saved, that values are re-calculated from the inputs on load (an input changed in the database shows up in the values), that a cleared cell loses its row, that a refused formula saves nothing, that a failed save puts the old inputs back in the sheet, that sheet names ignore case, that the settings pick the right database, that 2 starts of the app on 1 file give the same answers, that a deleted sheet stays deleted.
 
@@ -99,9 +99,9 @@ Besides pushes and pull requests, GitHub Actions runs the CI work-flow every Mon
 
 ## Formulas
 
-Input that starts with `=` is a formula. Other input is 1 of these: a number (`12`, `1e3`, `50%`), TRUE or FALSE, text. A leading `'` keeps the rest as text, so `'007` stays `007`. Empty input makes the cell blank. An input can have up to 8,192 characters, as in Excel. A sheet reaches column XFD and row 1,048,576, also as in Excel.
+Input that starts with `=` is a formula. Other input is 1 of these: a number (`12`, `1e3`, `50%`), TRUE or FALSE, text. A leading `'` keeps the rest as text, so `'007` stays `007`. Empty input makes the cell blank. An input can have up to 8,192 characters, as in Excel. A sheet reaches column XFD and row 1,048,576, also as in Excel. Brackets, function calls, leading signs can nest up to 64 levels, counted together. Excel allows 64 nested levels of functions ([Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits)). Each level takes stack space when a formula is read. Before this limit, 3,500 nested brackets in 1 cell ended the app with a stack overflow.
 
-Operators, from loosest to tightest: comparison (`= <> < <= > >=`), then `&`, then `+ -`, then `* /`, then `^`, then `%` after a value, then a leading `-` or `+`, then `:` (a range). Every binary operator groups from the left.
+Operators, from loosest to tightest: comparison (`= <> < <= > >=`), then `&`, then `+ -`, then `* /`, then `^`, then `%` after a value, then a leading `-` or `+`, then `:` (a range). Every binary operator groups from the left. A chain such as `=1+1+1+...` can run to the input limit, 4,095 operators: the evaluator walks it with a loop, not with a call per operator.
 
 Types follow Excel's rules:
 
@@ -121,6 +121,7 @@ Where this engine differs from Excel:
 - There are no number formats or dates yet, so 10% shows as 0.1.
 - An approximate VLOOKUP reads the rows in order and stops at the 1st key that is too large. Excel asks for sorted keys in that case. On unsorted keys, its result can differ from this one.
 - There are no whole-column references (`A:A`), references to other sheets, names, arrays.
+- The limit of 64 nested levels covers brackets and leading signs too, not only functions.
 
 ## How re-calculation works
 
