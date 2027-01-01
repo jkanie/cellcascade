@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace CellCascade;
 
@@ -421,39 +420,161 @@ public static class Functions
             return CellValue.Error(ErrorKind.Value);
         }
 
-        var match = WildcardPattern(find).Match(within, (int)start - 1);
-        return match.Success ? CellValue.Of(match.Index + 1) : CellValue.Error(ErrorKind.Value);
+        var index = WildcardIndex(find, within, (int)start - 1);
+        return index >= 0 ? CellValue.Of(index + 1) : CellValue.Error(ErrorKind.Value);
     }
 
-    /// <summary>Turns SEARCH's find_text into a regular expression that ignores case.</summary>
-    internal static Regex WildcardPattern(string find)
+    /// <summary>
+    /// The index where SEARCH's find_text 1st matches within, from index start, or -1. Case is ignored as = ignores it
+    /// (ordinal, upper case of the invariant culture). ? matches any 1 character and * any run, and ~ before ? or * or ~
+    /// matches that character itself. The parts between the * marks are found 1 after the other, each at its earliest
+    /// place. The earliest place of the 1st part is then where the match starts, because a later start leaves the other
+    /// parts less room. A regular expression did this before, but find_text such as *a*a*a*a*a*a*b made it back-track
+    /// past its 1 second time-out on 8,000 characters, and the time-out came out of the sheet as an exception.
+    /// </summary>
+    internal static int WildcardIndex(string find, string within, int start)
     {
-        var pattern = new StringBuilder();
+        // Each part is a list of pieces: a run of plain text, or a run of ? marks (Text null, Length the count).
+        var parts = new List<List<(string? Text, int Length)>> { new() };
+        var run = new StringBuilder();
+        void EndRun()
+        {
+            if (run.Length > 0)
+            {
+                parts[^1].Add((run.ToString(), run.Length));
+                run.Clear();
+            }
+        }
+
         for (var i = 0; i < find.Length; i++)
         {
             var c = find[i];
             if (c == '~' && i + 1 < find.Length && find[i + 1] is '?' or '*' or '~')
             {
-                pattern.Append(Regex.Escape(find[++i].ToString()));
+                run.Append(find[++i]);
             }
             else if (c == '?')
             {
-                pattern.Append('.');
+                EndRun();
+                if (parts[^1] is [.., (null, var count)])
+                {
+                    parts[^1][^1] = (null, count + 1);
+                }
+                else
+                {
+                    parts[^1].Add((null, 1));
+                }
             }
             else if (c == '*')
             {
-                pattern.Append(".*?");
+                EndRun();
+                parts.Add([]);
             }
             else
             {
-                pattern.Append(Regex.Escape(c.ToString()));
+                run.Append(c);
             }
         }
 
-        return new Regex(
-            pattern.ToString(),
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline,
-            TimeSpan.FromSeconds(1));
+        EndRun();
+        var first = -1;
+        var next = start;
+        foreach (var part in parts)
+        {
+            var at = IndexOfPart(within, part, next);
+            if (at < 0)
+            {
+                return -1;
+            }
+
+            first = first < 0 ? at : first;
+            next = at + part.Sum(piece => piece.Length);
+        }
+
+        return first;
+    }
+
+    private static int IndexOfUpper(string within, List<(string? Text, int Length)> part, int length, int from)
+    {
+        // Only the places of plain text need a look: a ? matches whatever is there.
+        var places = new List<int>();
+        var chars = new List<char>();
+        var at = 0;
+        foreach (var piece in part)
+        {
+            for (var k = 0; k < piece.Length; k++, at++)
+            {
+                if (piece.Text is not null)
+                {
+                    places.Add(at);
+                    chars.Add(char.ToUpperInvariant(piece.Text[k]));
+                }
+            }
+        }
+
+        var text = within.ToUpperInvariant();
+        var placeAt = places.ToArray();
+        var charAt = chars.ToArray();
+        for (var i = from; i + length <= text.Length; i++)
+        {
+            var j = 0;
+            while (j < placeAt.Length && text[i + placeAt[j]] == charAt[j])
+            {
+                j++;
+            }
+
+            if (j == placeAt.Length)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The earliest index, from index from, where every piece of part matches within in turn.</summary>
+    private static int IndexOfPart(string within, List<(string? Text, int Length)> part, int from)
+    {
+        if (part.Count == 0)
+        {
+            return from;
+        }
+
+        if (part is [(string only, _)])
+        {
+            return within.IndexOf(only, from, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var length = part.Sum(piece => piece.Length);
+        if (!within.AsSpan().ContainsAnyInRange('\uD800', '\uDFFF') && !part.Any(piece => piece.Text?.AsSpan().ContainsAnyInRange('\uD800', '\uDFFF') == true))
+        {
+            // With no surrogate pairs, ordinal ignore-case is 1 upper-case character against another, so plain arrays
+            // of upper-case characters give the same answer much faster than 1 compare call per piece.
+            return IndexOfUpper(within, part, length, from);
+        }
+
+        for (var i = from; i + length <= within.Length; i++)
+        {
+            var at = i;
+            var matches = true;
+            foreach (var piece in part)
+            {
+                if (piece.Text is not null && !within.AsSpan(at, piece.Length).Equals(piece.Text, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches = false;
+                    break;
+                }
+
+                at += piece.Length;
+            }
+
+            if (matches)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>

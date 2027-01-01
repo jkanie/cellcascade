@@ -79,7 +79,7 @@ dotnet format --verify-no-changes
 dotnet test
 ```
 
-527 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
+533 tests, of which 1 is skipped unless a PostgreSQL server is given (see below):
 
 - The oracle test applies 12,000 random edits (300 seeded random sheets of 25 cells, 40 edits each) and checks the engine after every edit against a slow reference sheet in `tests/CellCascade.Tests/ReferenceSheet.cs`. The reference keeps no graph: it works out every value again from scratch, with its own walk for references and its own cycle check. The test compares every value, the exact set of cells re-calculated, their order, the cells in a cycle, the cells that changed. The random formulas cover arithmetic, comparison, `&`, ranges, lookups, IF branches, IFERROR, cycles (more than 500 of the edits make 1).
 - Another test applies 100 random batches in 2 orders and requires the same values.
@@ -117,7 +117,7 @@ Where this engine differs from Excel:
 
 - A circular reference gives `#CYCLE!`, which Excel does not have. Excel warns and shows 0 instead.
 - A range where 1 value is needed (`=A1:A3+1`) gives `#VALUE!`. Excel would pick 1 cell (implicit intersection) or spill an array.
-- Text compares by character code without regard to case, not by Excel's language-aware order.
+- Text compares by character code without regard to case, not by Excel's language-aware order. SEARCH ignores case the same way.
 - There are no number formats or dates yet, so 10% shows as 0.1.
 - An approximate VLOOKUP reads the rows in order and stops at the 1st key that is too large. Excel asks for sorted keys in that case. On unsorted keys, its result can differ from this one.
 - There are no whole-column references (`A:A`), references to other sheets, names, arrays.

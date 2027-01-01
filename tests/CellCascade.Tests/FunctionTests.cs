@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
 namespace CellCascade.Tests;
 
 public class FunctionTests
@@ -186,6 +190,7 @@ public class FunctionTests
     [InlineData("=SEARCH(\"a\",\"abc\",0)", "#VALUE!")]
     [InlineData("=SEARCH(\"a\",\"abc\",4)", "#VALUE!")]
     [InlineData("=SEARCH(\"\",\"abc\",2)", "2")]
+    [InlineData("=SEARCH(\"?B\",\"\U0001F600b\")", "2")]
     [InlineData("=REPLACE(\"abc\",4,1,\"d\")", "abcd")]
     [InlineData("=REPLACE(\"abc\",9,0,\"d\")", "abcd")]
     [InlineData("=REPLACE(\"abc\",2,9,\"X\")", "aX")]
@@ -197,6 +202,60 @@ public class FunctionTests
     public void Search_and_replace(string formula, string expected)
     {
         Assert.Equal(expected, Eval.Display(formula));
+    }
+
+    [Theory]
+    [InlineData("*a*a*a*a*a*a*b", "#VALUE!")]
+    [InlineData("a*a*a*a*a*a*a*a*b", "#VALUE!")]
+    [InlineData("*a*a*a*a*a*a*", "1")]
+    [InlineData("?a*a?", "1")]
+    public void Search_with_many_wildcards_on_long_text_answers(string find, string expected)
+    {
+        // A regular expression back-tracked past its time-out on this text, and the time-out ended the edit with an
+        // exception instead of a value.
+        Assert.Equal(expected, Eval.Display($"=SEARCH(\"{find}\",A1)", ("A1", "=REPT(\"a\",8000)")));
+    }
+
+    [Fact]
+    public void Search_finds_what_the_regular_expression_found()
+    {
+        // The reference is the regular expression that SEARCH used before: ? as ., * as .*?, case ignored. The letters
+        // leave out the few, such as the Kelvin sign, where its case rule and the one of = differ.
+        const string Letters = "aAbB?*~. \u0131\u0130iI\u00E9\u00C9\u00FC\u00DC";
+        var random = new Random(3019);
+        for (var run = 0; run < 20_000; run++)
+        {
+            var find = RandomText(random, Letters, random.Next(0, 6));
+            var within = RandomText(random, Letters.Replace("?", string.Empty, StringComparison.Ordinal).Replace("*", string.Empty, StringComparison.Ordinal), random.Next(1, 12));
+            var start = random.Next(1, within.Length + 1);
+            var match = ReferencePattern(find).Match(within, start - 1);
+            var expected = match.Success ? (match.Index + 1).ToString(CultureInfo.InvariantCulture) : "#VALUE!";
+            Assert.True(
+                expected == Eval.Display($"=SEARCH(\"{find}\",\"{within}\",{start})"),
+                $"SEARCH(\"{find}\",\"{within}\",{start}): the reference gives {expected}.");
+        }
+    }
+
+    private static string RandomText(Random random, string letters, int length) =>
+        new([.. Enumerable.Range(0, length).Select(_ => letters[random.Next(letters.Length)])]);
+
+    private static Regex ReferencePattern(string find)
+    {
+        var pattern = new StringBuilder();
+        for (var i = 0; i < find.Length; i++)
+        {
+            var c = find[i];
+            if (c == '~' && i + 1 < find.Length && find[i + 1] is '?' or '*' or '~')
+            {
+                pattern.Append(Regex.Escape(find[++i].ToString()));
+            }
+            else
+            {
+                pattern.Append(c switch { '?' => ".", '*' => ".*?", _ => Regex.Escape(c.ToString()) });
+            }
+        }
+
+        return new Regex(pattern.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
     }
 
     // The 1st 5 rows are Microsoft's examples for PROPER and REPT.
