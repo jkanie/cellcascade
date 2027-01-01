@@ -39,7 +39,14 @@ public abstract record CellValue
 
     public static CellValue Of(bool value) => value ? True : False;
 
-    public static CellValue Of(string text) => new TextValue(text);
+    /// <summary>
+    /// The longest text a value may hold, the cell limit in Excel. Microsoft documents #VALUE! for a longer result of
+    /// CONCAT and REPT. This engine gives #VALUE! for every longer text result, &amp; and SUBSTITUTE included, because
+    /// text that doubles from cell to cell would otherwise fill the memory.
+    /// </summary>
+    public const int MaxTextLength = 32_767;
+
+    public static CellValue Of(string text) => text.Length > MaxTextLength ? new ErrorValue(ErrorKind.Value) : new TextValue(text);
 
     public static CellValue Error(ErrorKind error) => new ErrorValue(error);
 

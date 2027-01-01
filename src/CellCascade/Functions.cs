@@ -601,9 +601,6 @@ public static class Functions
         return new string(chars);
     }
 
-    /// <summary>The longest text that REPT may give, as Microsoft documents it.</summary>
-    internal const int MaxReptLength = 32767;
-
     /// <summary>
     /// REPT(text, number_times) repeats text. As Microsoft documents it, 0 gives "", a fraction is cut toward 0, and a
     /// result longer than 32,767 characters gives #VALUE!. A negative number_times gives #VALUE! too.
@@ -617,7 +614,7 @@ public static class Functions
         }
 
         times = Math.Truncate(times);
-        if (times < 0 || times * text.Length > MaxReptLength)
+        if (times < 0 || times * text.Length > CellValue.MaxTextLength)
         {
             return CellValue.Error(ErrorKind.Value);
         }
@@ -669,7 +666,21 @@ public static class Functions
 
         if (args.Count < 4)
         {
-            return CellValue.Of(old.Length == 0 ? text : text.Replace(old, replacement, StringComparison.Ordinal));
+            if (old.Length == 0)
+            {
+                return CellValue.Of(text);
+            }
+
+            // Count first: 32,767 a's with each a made 32,767 characters long would need 2 GB before the length check.
+            var count = 0;
+            for (var found = text.IndexOf(old, StringComparison.Ordinal); found >= 0; found = text.IndexOf(old, found + old.Length, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            return text.Length + ((long)count * (replacement.Length - old.Length)) > CellValue.MaxTextLength
+                ? CellValue.Error(ErrorKind.Value)
+                : CellValue.Of(text.Replace(old, replacement, StringComparison.Ordinal));
         }
 
         if (!Evaluator.TryNumber(Scalar(args[3], source), out var instance, out error))
@@ -979,6 +990,11 @@ public static class Functions
                 }
 
                 text.Append(value.Display);
+                if (text.Length > CellValue.MaxTextLength)
+                {
+                    // Stop here: a range of 100,000 long texts would build gigabytes before the length check.
+                    return CellValue.Error(ErrorKind.Value);
+                }
             }
         }
 

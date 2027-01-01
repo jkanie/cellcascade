@@ -216,6 +216,39 @@ public class FunctionTests
         Assert.Equal(expected, Eval.Display($"=SEARCH(\"{find}\",A1)", ("A1", "=REPT(\"a\",8000)")));
     }
 
+    [Theory]
+    [InlineData("=LEN(REPT(\"a\",32766)&\"b\")", "32767")]
+    [InlineData("=REPT(\"a\",32767)&\"b\"", "#VALUE!")]
+    [InlineData("=SUBSTITUTE(REPT(\"a\",32767),\"a\",\"bb\")", "#VALUE!")]
+    [InlineData("=LEN(SUBSTITUTE(REPT(\"a\",100),\"a\",\"bb\"))", "200")]
+    [InlineData("=SUBSTITUTE(REPT(\"a\",32767),\"a\",\"bb\",1)", "#VALUE!")]
+    [InlineData("=REPLACE(REPT(\"a\",32767),1,0,\"b\")", "#VALUE!")]
+    [InlineData("=LEN(CONCAT(REPT(\"a\",32767)))", "32767")]
+    [InlineData("=CONCAT(REPT(\"a\",32767),\"b\")", "#VALUE!")]
+    public void Gives_value_error_for_text_longer_than_32767(string formula, string expected)
+    {
+        Assert.Equal(expected, Eval.Display(formula));
+    }
+
+    [Fact]
+    public void Stops_text_that_doubles_from_cell_to_cell()
+    {
+        // Each cell joins the one above to itself. Without the cap, 20 cells reach 8,000 x 2^19 characters, 8 GB.
+        var sheet = new Sheet();
+        var edits = new List<KeyValuePair<CellAddress, string?>> { new(CellAddress.Parse("A1"), "=REPT(\"a\",8000)") };
+        for (var row = 2; row <= 20; row++)
+        {
+            edits.Add(new(CellAddress.Parse($"A{row}"), $"=A{row - 1}&A{row - 1}"));
+        }
+
+        edits.Add(new(CellAddress.Parse("B1"), "=CONCAT(A1:A20)"));
+        sheet.Set(edits);
+        Assert.Equal(32_000, sheet.ValueAt(CellAddress.Parse("A3")).Display.Length);
+        Assert.Equal("#VALUE!", sheet.ValueAt(CellAddress.Parse("A4")).Display);
+        Assert.Equal("#VALUE!", sheet.ValueAt(CellAddress.Parse("A20")).Display);
+        Assert.Equal("#VALUE!", sheet.ValueAt(CellAddress.Parse("B1")).Display);
+    }
+
     [Fact]
     public void Search_finds_what_the_regular_expression_found()
     {
