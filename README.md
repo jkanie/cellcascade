@@ -93,7 +93,7 @@ The PostgreSQL test runs the same checks as the 1st database test on a PostgreSQ
 CELLCASCADE_TEST_POSTGRESQL="Host=localhost;Username=postgres;Password=postgres" dotnet test
 ```
 
-On every push and pull request, GitHub Actions runs `dotnet format --verify-no-changes`, `dotnet build`, `dotnet test` on Linux, Windows, macOS with .NET 10 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+On every push and pull request, GitHub Actions runs `dotnet format --verify-no-changes`, `dotnet build`, `dotnet test` on Linux, Windows, macOS with .NET 10 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)). A 2nd job starts the app with the [Set-up](#set-up) command as this README gives it, then sends the request in [Sample](#sample) and fails unless the answer equals the one shown there. `scripts/readme_check.py` reads both from this file, such that a README step that stops working fails CI.
 
 Besides pushes and pull requests, GitHub Actions runs the CI work-flow every Monday at 09:13 UTC. A break that comes from a new release of a tool, a package, the runner image then shows within a week, with no push needed.
 

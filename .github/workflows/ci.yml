@@ -31,3 +31,24 @@ jobs:
         run: dotnet build --no-restore --configuration Release
       - name: Test
         run: dotnet test --no-build --configuration Release
+
+  readme:
+    name: README set-up and sample
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Set-up step, as the README gives it
+        run: |
+          python3 scripts/readme_check.py block "Set-up" > "$RUNNER_TEMP/setup.sh"
+          # The step starts the server and does not return: run it in the background.
+          grep -q '^dotnet run ' "$RUNNER_TEMP/setup.sh"
+          sed -i "s|^\(dotnet run .*\)\$|\1 > $RUNNER_TEMP/run.log 2>\&1 \&|" "$RUNNER_TEMP/setup.sh"
+          cat "$RUNNER_TEMP/setup.sh"
+          bash -e "$RUNNER_TEMP/setup.sh"
+          for i in $(seq 1 120); do curl -s -o /dev/null http://localhost:5080/api/sheets && break; sleep 1; done
+      - name: Sample, as the README gives it
+        run: python3 scripts/readme_check.py request "Sample" http://localhost:5080
+
